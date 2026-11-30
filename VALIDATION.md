@@ -5,10 +5,24 @@
 - All 37 automated tests (one new), TypeScript checking and production/offline builds passed. The new test covers carrier naming, the carrier and tracking text, the missing-tracking placeholder and warning, and `NN-k` labels across a continued order. It also checks that the old counters are absent.
 - In the dev-server browser, the full import pipeline converted the de-identified six-file sample batch into 4 orders / 8 pages. Carrier and tracking values read were: 蝦皮店到店 TW2600000000001, 新竹物流 5000000002, 7-11 H00000000003, and 全家 (none). All pages were rendered and inspected; `sample-output/` was regenerated from this run.
 - Installer built with the Node v24.22.0 runtime taken from the existing installation; its OpenJS Foundation signature is valid. Public-package scan passed: 298 archive entries, 294 manifest files, zero configured private-identifier matches. The packaged bundle contains the new picking-slip text and v0.8.3. The EXE SHA-256 `503ffbc591d326bda7d4d730760c1e22a3a07346818a23607de194ca6107165a` matches its checksum file and the GitHub release asset digest.
-- The automated installation lifecycle test was not run: it stops by design when a public installation already exists. No in-place update from v0.8.2 was performed during validation.
+- The automated installation lifecycle test was not run: it stops by design when a public installation already exists.
 - The two-page PDF guide was built with reportlab 4.2.5 (Python 3.9), and both rendered pages were inspected. The GitHub release v0.8.3 has the installer, checksum, HTML guide and PDF guide attached.
+- Installed copy on the development machine: version 0.8.3, state `complete`, and all 294 installed files match their recorded hashes. The local server started and served the v0.8.3 page; ports 53178–53187 were unavailable, so it selected port 50353.
 
 No physical printer job was performed during validation.
+
+## 繁體中文版
+
+- 揀貨單的「收件人」欄改為「物流」欄，顯示物流名稱與物流單號：蝦皮店到店（寄件編號）、新竹物流、7-11（交貨便服務代碼）、全家。無法辨識的宅配物流顯示「其他物流」。新竹物流的單號沒有欄位名稱，只有寄件區內恰好出現一個獨立的 10 位數字時才讀取。全家寄件單是圖片，不 OCR、不猜單號，揀貨單顯示「單號請見寄件單」，並提醒本批有缺少物流單號的揀貨單。
+- 頁碼簡化為每頁下方置中一個標示：`NN-1` 為寄件單、`NN-2` 為第一張揀貨單、`NN-3` 起為續頁。移除揀貨單右上角的批次編號與兩種頁面左下角的頁面標示。`scripts/verify-multi-output.py` 改為依新標示分組；本版未執行，因為需要本機原始 PDF。
+- 37 項自動測試（新增 1 項）、TypeScript 檢查及正式／離線建置全部通過。新測試涵蓋物流名稱判斷、物流與單號文字、缺單號的提示文字與警告、續頁訂單的 `NN-k` 標示，並確認舊頁碼已移除。
+- 在開發伺服器的瀏覽器中，以完整匯入流程將六份去識別化範例檔轉成 4 筆訂單／8 頁。讀到的物流與單號為：蝦皮店到店 TW2600000000001、新竹物流 5000000002、7-11 H00000000003、全家（無）。所有頁面都已算圖檢查，`sample-output/` 依這次結果重新產生。
+- 安裝檔使用現有安裝內的 Node v24.22.0 執行環境，OpenJS Foundation 數位簽章有效。公開版套件掃描通過：298 個封存項目、294 個清單檔案、0 筆設定的私人識別字。安裝包內含新版揀貨單文字與 v0.8.3。EXE 的 SHA-256 `503ffbc591d326bda7d4d730760c1e22a3a07346818a23607de194ca6107165a` 與校驗檔及 GitHub 發行附件的摘要一致。
+- 未執行自動安裝流程測試：本機已有公開版安裝時，該測試依設計會直接中止。
+- 兩頁 PDF 說明以 reportlab 4.2.5（Python 3.9）產生，兩頁算圖都已檢查。GitHub 發行版 v0.8.3 附上安裝檔、校驗檔、HTML 說明與 PDF 說明。
+- 開發電腦上的安裝：版本 0.8.3、狀態 `complete`，294 個已安裝檔案的雜湊全部與紀錄相符。本機服務已啟動並提供 v0.8.3 頁面；53178～53187 埠無法使用，因此自動改用 50353 埠。
+
+驗證期間未以實體印表機列印。
 
 # v0.8.2 FamilyMart OCR and multi-label PDF validation - 2026-11-11
 
