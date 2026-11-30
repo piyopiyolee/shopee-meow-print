@@ -20,6 +20,22 @@ export function readFamilyMartIdentity(lines: readonly OcrLine[]) {
   return { orderId: compact(values[0].text), value: values[0] };
 }
 
+// The carrier's own field reads "訂單編號:<11 digits>"; "蝦皮訂單編號" never matches the anchor.
+const TRACKING = /^訂單編號[:：]?(\d{11})$/;
+
+/** Find the single, confidently read FamilyMart order-number line; anything else is skipped. */
+export function readFamilyMartTracking(lines: readonly OcrLine[]): OcrLine | undefined {
+  const found = lines.filter(line => TRACKING.test(compact(line.text)));
+  return found.length === 1 && found[0].confidence >= 70 ? found[0] : undefined;
+}
+
+/** Return the tracking number only when the isolated second reading agrees exactly. */
+export function verifyFamilyMartTracking(first: OcrLine, second: string, confidence: number): string {
+  const a = compact(first.text).match(TRACKING)?.[1];
+  const b = compact(second).match(TRACKING)?.[1];
+  return a && b === a && confidence >= 60 ? a : '';
+}
+
 export function verifyFamilyMartId(first: string, second: string, confidence: number) {
   const value = compact(second);
   if (!ID.test(value) || confidence < 60 || value !== first) {

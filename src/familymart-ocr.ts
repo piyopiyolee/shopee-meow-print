@@ -1,7 +1,21 @@
 import type { Worker } from 'tesseract.js';
-import { readFamilyMartIdentity, verifyFamilyMartId } from './familymart-identity';
+import { readFamilyMartIdentity, readFamilyMartTracking, verifyFamilyMartId, verifyFamilyMartTracking, type OcrLine } from './familymart-identity';
 import { FAMILY_POSITIONS, type FamilyCell } from './familymart-grid';
 import { InputError } from './types';
+
+/** Copy unchanged source pixels with a small margin onto a white border for a separate reading. */
+function isolate(crop: HTMLCanvasElement, b: OcrLine['bbox']) {
+  const isolated = document.createElement('canvas'), border = 24;
+  try {
+    const x = Math.max(0, b.x0 - 2), y = Math.max(0, b.y0 - 2);
+    const w = Math.min(crop.width, b.x1 + 2) - x, h = Math.min(crop.height, b.y1 + 2) - y;
+    isolated.width = w + border * 2; isolated.height = h + border * 2;
+    const context = isolated.getContext('2d')!;
+    context.fillStyle = '#fff'; context.fillRect(0, 0, isolated.width, isolated.height);
+    context.drawImage(crop, x, y, w, h, border, border, w, h);
+    return isolated.toDataURL('image/png');
+  } finally { isolated.width = isolated.height = 0; }
+}
 
 /** One lazily-created local OCR worker per import, always terminated by the batch owner. */
 export function createFamilyMartReader(factory?: () => Promise<Worker>) {
@@ -42,19 +56,18 @@ export function createFamilyMartReader(factory?: () => Promise<Worker>) {
           tessedit_char_whitelist: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' });
         // A tight rectangle in the full label can add characters or depress confidence.
         // Read the unchanged ID pixels independently, with a source margin and white border.
-        const isolated = document.createElement('canvas');
-        try {
-          const b = identity.value.bbox, border = 24;
-          const x = Math.max(0, b.x0 - 2), y = Math.max(0, b.y0 - 2);
-          const w = Math.min(crop.width, b.x1 + 2) - x, h = Math.min(crop.height, b.y1 + 2) - y;
-          isolated.width = w + border * 2; isolated.height = h + border * 2;
-          const context = isolated.getContext('2d')!;
-          context.fillStyle = '#fff'; context.fillRect(0, 0, isolated.width, isolated.height);
-          context.drawImage(crop, x, y, w, h, border, border, w, h);
-          const confirmed = await ocr.recognize(isolated.toDataURL('image/png'));
-          return { orderId: verifyFamilyMartId(identity.orderId, confirmed.data.text, confirmed.data.confidence),
-            tracking: '', recipient: '', layout: 'familymart' as const, carrier: '全家', labelIndex: cell.labelIndex };
-        } finally { isolated.width = isolated.height = 0; }
+        const confirmed = await ocr.recognize(isolate(crop, identity.value.bbox));
+        const orderId = verifyFamilyMartId(identity.orderId, confirmed.data.text, confirmed.data.confidence);
+        // The carrier's 11-digit order number is display-only: print it only when an
+        // independent second reading agrees exactly, otherwise leave it to the label.
+        let tracking = '';
+        const trackingLine = readFamilyMartTracking(lines);
+        if (trackingLine) {
+          await ocr.setParameters({ tessedit_pageseg_mode: '7' as import('tesseract.js').PSM, tessedit_char_whitelist: '' });
+          const second = await ocr.recognize(isolate(crop, trackingLine.bbox));
+          tracking = verifyFamilyMartTracking(trackingLine, second.data.text, second.data.confidence);
+        }
+        return { orderId, tracking, recipient: '', layout: 'familymart' as const, carrier: '全家', labelIndex: cell.labelIndex };
       } catch (error) {
         if (error instanceof InputError) throw new InputError(error.issues.map(s => `${where}：${s}`));
         throw new InputError([`${where}：本機辨識無法完成，請重新開啟工具並確認使用完整新版安裝檔。本批未產生標籤。`]);

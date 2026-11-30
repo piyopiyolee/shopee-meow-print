@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findFamilyMartCells } from '../src/familymart-grid';
-import { readFamilyMartIdentity, verifyFamilyMartId, type OcrLine } from '../src/familymart-identity';
+import { readFamilyMartIdentity, readFamilyMartTracking, verifyFamilyMartId, verifyFamilyMartTracking, type OcrLine } from '../src/familymart-identity';
 import { pairDocumentPages, type DocumentPage } from '../src/pdf-pairing';
 import type { Order, SourcePage } from '../src/types';
 
@@ -66,4 +66,19 @@ test('Four labels share one physical page but pair by ID with reverse packing or
   assert.deepEqual(pairDocumentPages([...pages].reverse()),pairs);
   assert.throws(()=>pairDocumentPages([...pages,{kind:'shipping',source:source(1,8,0)}]),/重複寄件單/);
   assert.throws(()=>pairDocumentPages(pages.filter(p=>p.kind!=='packing'||p.order.id!==id(3))),/缺少裝箱單/);
+});
+
+test('FamilyMart tracking uses only the carrier order-number field, never the Shopee ID or vendor number',()=>{
+  const lines=[line('FamilyMart 寄取貨單',50,10),line('訂單 編號 :10000000004',70,70),line('廠商編號：SHP0000000004',70,100),
+    line('蝦皮 訂單 編號：',70,130),line('261109TEST0001',70,158)];
+  assert.equal(readFamilyMartTracking(lines)?.text,'訂單 編號 :10000000004');
+  assert.equal(readFamilyMartTracking(lines.filter((_,i)=>i!==1)),undefined);
+  assert.equal(readFamilyMartTracking([...lines,line('訂單編號:10000000009',70,300)]),undefined,'two candidates are ambiguous');
+  assert.equal(readFamilyMartTracking([line('訂單編號:1000000004',70,70)]),undefined,'wrong length');
+  assert.equal(readFamilyMartTracking([line('訂單編號:10000000004',70,70,50)]),undefined,'low confidence');
+  assert.equal(readFamilyMartTracking([line('蝦皮訂單編號:10000000004',70,70)]),undefined);
+  const first=lines[1];
+  assert.equal(verifyFamilyMartTracking(first,'訂單編號：10000000004\n',80),'10000000004');
+  assert.equal(verifyFamilyMartTracking(first,'訂單編號:1000000O004',95),'');
+  assert.equal(verifyFamilyMartTracking(first,'訂單編號:10000000004',30),'');
 });

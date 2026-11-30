@@ -8,7 +8,7 @@ import type { OcrLine } from '../src/familymart-identity';
 const id = '261109TEST0001';
 const line = (text: string, y: number): OcrLine => ({ text, confidence: 90, bbox: { x0: 30, y0: y, x1: 230, y1: y + 20 } });
 
-async function readWith(confirmations: { text: string; confidence: number }[]) {
+async function readWith(confirmations: { text: string; confidence: number }[], extraLines: OcrLine[] = []) {
   const savedDocument = globalThis.document;
   globalThis.document = { createElement: () => createCanvas(1, 1) } as unknown as Document;
   const calls: { image: string; options: unknown }[] = [];
@@ -18,7 +18,7 @@ async function readWith(confirmations: { text: string; confidence: number }[]) {
     async recognize(image: string, options: unknown) {
       calls.push({ image, options });
       if (calls.length === 1) return { data: { blocks: [{ paragraphs: [{ lines: [
-        line('FamilyMart 寄取貨單', 10), line('蝦皮訂單編號：', 70), line(id, 98),
+        line('FamilyMart 寄取貨單', 10), line('蝦皮訂單編號：', 70), line(id, 98), ...extraLines,
       ] }] }] } };
       const data = confirmations[calls.length - 2];
       assert.ok(data, 'must not keep retrying until an ID passes');
@@ -82,4 +82,22 @@ test('FamilyMart still rejects low-confidence or empty padded confirmations', as
     assert.equal(result.calls.length, 2);
     assert.equal(result.value, undefined);
   }
+});
+
+test('FamilyMart prints its 11-digit order number only when a separate second reading agrees', async () => {
+  const tracking = line('訂單 編號 :10000000004', 40);
+  const agreed = await readWith([{ text: id, confidence: 83 }, { text: '訂單 編號 :10000000004', confidence: 87 }], [tracking]);
+  assert.equal(agreed.error, undefined);
+  assert.equal(agreed.value?.orderId, id);
+  assert.equal(agreed.value?.tracking, '10000000004');
+  assert.equal(agreed.calls.length, 3);
+  for (const second of [{ text: '訂單編號:10000000005', confidence: 90 }, { text: '訂單編號:10000000004', confidence: 40 }, { text: '', confidence: 95 }]) {
+    const result = await readWith([{ text: id, confidence: 83 }, second], [tracking]);
+    assert.equal(result.error, undefined, 'a doubtful tracking number never blocks the batch');
+    assert.equal(result.value?.orderId, id);
+    assert.equal(result.value?.tracking, '');
+  }
+  const none = await readWith([{ text: id, confidence: 83 }]);
+  assert.equal(none.value?.tracking, '');
+  assert.equal(none.calls.length, 2, 'no second reading without a tracking line');
 });
