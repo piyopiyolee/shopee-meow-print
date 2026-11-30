@@ -90,7 +90,7 @@ python scripts/build-installer.py --public --node-dir "<verified-node-runtime-di
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-public-installer.ps1
 ```
 
-分享檔案在 `output/share/0.8.2/`：EXE、SHA-256、HTML、兩頁 PDF 說明、版本檢查摘要。原始訂單、測試產物、參考外掛及開發記錄不打包；套件與字型授權保留在 `licenses` 和 `runtime/LICENSE`。
+分享檔案在 `output/share/0.8.3/`：EXE、SHA-256、HTML、兩頁 PDF 說明、版本檢查摘要。原始訂單、測試產物、參考外掛及開發記錄不打包；套件與字型授權保留在 `licenses` 和 `runtime/LICENSE`。
 
 可在本機建立 `.private-release-terms.json`（JSON 字串陣列），列出不能出現在發行包的文字；此檔被 Git 忽略。建置器掃描 payload、EXE 及分享目錄。專用建置暫存區和隔離安裝測試目錄記錄在 `output/installer/`，確認後可依記錄清理。
 
