@@ -1,3 +1,23 @@
+# v0.8.4 FamilyMart tracking-number OCR validation - 2026-11-30
+
+- FamilyMart picking slips now show the carrier's 11-digit order number (訂單編號 in the shipping section) as the tracking number. The number comes from the existing local OCR pass and must appear on exactly one line, read with confidence of at least 70. The 蝦皮訂單編號 and 廠商編號 fields never match. A second reading of the isolated line, on a white border, must agree exactly at confidence of at least 60. Otherwise the slip keeps 單號請見寄件單 and the missing-tracking warning. The batch is never blocked, because the number is display-only. Order-ID reading and pairing are unchanged.
+- All 39 automated tests (two new), TypeScript checking and production/offline builds passed. The new tests cover field selection (Shopee ID, vendor number, wrong length, duplicates, low confidence) and the reader flow. That flow includes an agreeing second reading, disagreeing, low-confidence and empty second readings, and the absence of an extra OCR call when no tracking line exists.
+- In the dev-server browser, the six de-identified sample files were selected through the tool's own file input and converted into 4 orders / 8 pages / 17 units. No missing-tracking warning appeared, and the FamilyMart picking slip shows 全家 10000000004. The first OCR pass read that line at confidence 88; the isolated second reading agreed at 87. The same first pass misread the vendor number's last digit, which supports requiring two readings. `sample-output/` was regenerated.
+- Installer built with the same Node v24.22.0 runtime. Public-package scan passed: 298 archive entries, 294 manifest files, zero configured private-identifier matches. The packaged bundle contains v0.8.4 and the FamilyMart tracking rule. The EXE SHA-256 `3edc023817e0dffb23cc04826149e7ebe821df1f05e0ab5b8436eb4ac7346a7d` matches its checksum file. The two-page PDF guide was rebuilt, and both pages were inspected.
+- Not verified: real FamilyMart labels (only the de-identified sample was read), the automated installation lifecycle test, and an in-place update from v0.8.3.
+
+No physical printer job was performed during validation.
+
+## 繁體中文版
+
+- 全家揀貨單現在會把寄件專用區的 11 碼「訂單編號」當作物流單號印出。單號取自原本的本機 OCR 結果，必須恰好只有一行符合，且信心值至少 70；「蝦皮訂單編號」與「廠商編號」不會被誤認。接著把那一行單獨裁下、加白邊再讀第二次，結果必須完全一致且信心值至少 60。否則揀貨單維持顯示「單號請見寄件單」並提醒缺少單號。因為單號只用於顯示，不會中止整批；蝦皮訂單編號的辨識與配對規則不變。
+- 39 項自動測試（新增 2 項）、TypeScript 檢查及正式／離線建置全部通過。新測試涵蓋欄位判斷（蝦皮訂單編號、廠商編號、長度不符、重複、信心不足），以及完整辨識流程：第二次一致、不一致、信心不足或空白，還有沒有單號行時不會多做一次辨識。
+- 在開發伺服器的瀏覽器中，透過工具本身的選檔欄位選入六份去識別化範例檔，轉成 4 筆訂單／8 頁／17 件。沒有出現缺少單號的警告，全家揀貨單顯示「全家 10000000004」。第一次辨識讀到這一行的信心值為 88，單獨裁切的第二次為 87 且一致。同一次辨識把廠商編號的最後一碼讀錯，說明需要讀兩次核對。`sample-output/` 已重新產生。
+- 安裝檔使用同一個 Node v24.22.0 執行環境。公開版套件掃描通過：298 個封存項目、294 個清單檔案、0 筆設定的私人識別字。安裝包內含 v0.8.4 與全家單號辨識規則。EXE 的 SHA-256 `3edc023817e0dffb23cc04826149e7ebe821df1f05e0ab5b8436eb4ac7346a7d` 與校驗檔一致。兩頁 PDF 說明已重新產生，兩頁都已檢查。
+- 尚未驗證：真實全家寄件單（只讀過去識別化範例）、自動安裝流程測試、從 v0.8.3 原地更新。
+
+驗證期間未以實體印表機列印。
+
 # v0.8.3 picking-slip carrier and page-label validation - 2026-11-30
 
 - The picking slip's recipient row is replaced by a carrier row: carrier name plus tracking number. Carriers are 蝦皮店到店 (shipping number), 新竹物流, 7-11 (delivery service code) and 全家. Unrecognised home-delivery labels show 其他物流. HCT prints its tracking number without a field label; it is read only when exactly one standalone 10-digit number appears in the shipping area. FamilyMart labels are image-only, so no tracking number is OCR'd or guessed; the slip shows 單號請見寄件單 and the batch warns that a tracking number is missing.
