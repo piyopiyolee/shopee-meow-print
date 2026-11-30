@@ -77,7 +77,7 @@ async function readDocumentPages(bytes: Uint8Array, progress: (message: string) 
       const combined = kind === 'combined'
         ? parseCombinedPage(runs, collectFontWidths(await page.getOperatorList(), pdfjs.OPS), width, height, n) : undefined;
       const identity = combined ? { orderId: combined.order.id, tracking: combined.order.tracking,
-        recipient: combined.recipient, layout: combined.layout } : parseStandaloneShippingPage(runs, width, height, n);
+        recipient: combined.recipient, layout: combined.layout, carrier: combined.carrier } : parseStandaloneShippingPage(runs, width, height, n);
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
       try {

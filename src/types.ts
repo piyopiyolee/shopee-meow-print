@@ -19,6 +19,8 @@ export interface SourcePage {
   recipient?: string;
   fileName?: string;
   layout?: 'shopee' | 'general' | 'seven-eleven' | 'familymart';
+  /** Carrier name printed on the picking slip, e.g. 新竹物流. */
+  carrier?: string;
   /** Zero-based quadrant; index remains the physical source PDF page. */
   labelIndex?: number;
   packingFileName?: string;

@@ -10,12 +10,11 @@ const MARGIN = 2.5 * MM;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
 const BLACK = rgb(0, 0, 0);
 const GREY = rgb(0.35, 0.35, 0.35);
-const LIGHT = rgb(0.78, 0.78, 0.78);
 const FOOTER_TOP = PAGE_HEIGHT - 24;
 const NAME_WIDTH = 51 * MM;
 const SPEC_WIDTH = 33.5 * MM;
 const QUANTITY_WIDTH = CONTENT_WIDTH - NAME_WIDTH - SPEC_WIDTH;
-const TABLE_TOP = MARGIN + 22 + 25 + 32;
+const TABLE_TOP = MARGIN + 22 + 25 + 25;
 const ROWS_TOP = TABLE_TOP + 20;
 const TOTAL_HEIGHT = 20;
 const ROWS_HEIGHT = FOOTER_TOP - ROWS_TOP - TOTAL_HEIGHT;
@@ -48,12 +47,10 @@ export function wrapText(text: string, font: PDFFont, size: number, width: numbe
 function put(page: PDFPage, font: PDFFont, text: string, x: number, top: number, size: number, color = BLACK) {
   page.drawText(text, { x, y: PAGE_HEIGHT - top - size, font, size, color });
 }
-function line(page: PDFPage, top: number, thickness = 0.5, color = LIGHT) {
-  page.drawLine({ start: { x: MARGIN, y: PAGE_HEIGHT - top }, end: { x: PAGE_WIDTH - MARGIN, y: PAGE_HEIGHT - top }, thickness, color });
-}
-function footer(page: PDFPage, font: PDFFont, text: string) {
-  line(page, PAGE_HEIGHT - 21);
-  put(page, font, text, MARGIN, PAGE_HEIGHT - 17, 8, GREY);
+/** Centered sequence label, e.g. 01-1 (shipping label), 01-2 (picking slip), 01-3 (continued). */
+function pageLabel(page: PDFPage, bold: PDFFont, text: string) {
+  const size = 11;
+  put(page, bold, text, (PAGE_WIDTH - bold.widthOfTextAtSize(text, size)) / 2, PAGE_HEIGHT - 17, size);
 }
 
 function frame(page: PDFPage, top: number, height: number, columns = false) {
@@ -139,14 +136,14 @@ export async function composePdf(sourceBytes: Uint8Array, pairs: Pair[], fontByt
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
   const source = await PDFDocument.load(sourceBytes);
   const supported = new Set(font.getCharacterSet());
-  const variableText = pairs.map(({ order, source }) => [order.id, order.tracking, source.recipient || '', order.buyerNote, order.sellerNote,
+  const variableText = pairs.map(({ order, source }) => [order.id, order.tracking, source.carrier || '', order.buyerNote, order.sellerNote,
     ...order.products.flatMap((p) => [p.name, p.variant, p.sku])].join('')).join('');
   const missing = [...new Set([...variableText].filter((char) => !/[\r\n\t]/.test(char) && !supported.has(char.codePointAt(0)!)))];
   if (missing.length) throw new InputError([`商品或備註含目前字型不支援的字元：${missing.slice(0, 10).join(' ')}。為避免漏印，請先調整這些字元。`]);
   const groups: PageGroup[] = [];
   const warnings: string[] = [];
   if (pairs.some(pair => pair.source.layout === 'general')) warnings.push('本批含通用版型，請先核對預覽及試印。');
-  if (pairs.some(pair => !pair.source.recipient)) warnings.push('部分揀貨單未列收件人，請核對同組寄件單。');
+  if (pairs.some(pair => !pair.order.tracking)) warnings.push('部分揀貨單未列物流單號，請核對同組寄件單。');
   for (const [i, pair] of pairs.entries()) {
     const chunks = paginate(pickingRows(pair, font));
     const number = String(i + 1).padStart(2, '0');
@@ -164,25 +161,28 @@ export async function composePdf(sourceBytes: Uint8Array, pairs: Pair[], fontByt
     label.drawPage(embedded, {
       x: (PAGE_WIDTH - width) / 2, y: PAGE_HEIGHT - MARGIN - height, width, height,
     });
-    footer(label, font, `${number}-1/${groupPageCount}  寄件單`);
+    pageLabel(label, bold, `${number}-1`);
     for (const [j, rows] of chunks.entries()) {
       const page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
       pages.push(document.getPageCount() - 1);
       frame(page, MARGIN, 22);
       put(page, font, j ? '揀貨單（續）' : '揀貨單', MARGIN + 5, MARGIN + 3, 12);
-      const batch = `${number} / ${String(pairs.length).padStart(2, '0')}`;
-      put(page, bold, batch, PAGE_WIDTH - MARGIN - 5 - bold.widthOfTextAtSize(batch, 10), MARGIN + 5, 10);
       const orderTop = MARGIN + 22;
       frame(page, orderTop, 25);
       put(page, font, '訂單編號', MARGIN + 5, orderTop + 6, 10);
       const idSize = Math.min(12, (CONTENT_WIDTH - 55) / bold.widthOfTextAtSize(pair.order.id, 1));
       put(page, bold, pair.order.id, MARGIN + 50, orderTop + 5, idSize);
-      const recipientTop = orderTop + 25;
-      frame(page, recipientTop, 32);
-      put(page, font, '收件人', MARGIN + 5, recipientTop + 6, 10);
-      const recipient = pair.source.recipient || '請見寄件單';
-      wrapText(recipient, font, 10.5, CONTENT_WIDTH - 55).forEach((text, i) =>
-        put(page, font, text, MARGIN + 50, recipientTop + 4 + i * 12.5, 10.5));
+      const carrierTop = orderTop + 25;
+      frame(page, carrierTop, 25);
+      put(page, font, '物流', MARGIN + 5, carrierTop + 6, 10);
+      const carrier = pair.source.carrier || '物流';
+      put(page, font, carrier, MARGIN + 50, carrierTop + 6, 10.5);
+      const trackingX = MARGIN + 50 + font.widthOfTextAtSize(carrier, 10.5) + 6;
+      const trackingWidth = PAGE_WIDTH - MARGIN - 5 - trackingX;
+      if (pair.order.tracking) {
+        const size = Math.min(12, trackingWidth / bold.widthOfTextAtSize(pair.order.tracking, 1));
+        put(page, bold, pair.order.tracking, trackingX, carrierTop + 5 + (12 - size) / 2, size);
+      } else put(page, font, '單號請見寄件單', trackingX, carrierTop + 7, 9, GREY);
       frame(page, TABLE_TOP, 20, true);
       put(page, font, '商品名稱', MARGIN + 5, TABLE_TOP + 4, 10);
       put(page, font, '規格／貨號', MARGIN + NAME_WIDTH + 5, TABLE_TOP + 4, 10);
@@ -193,7 +193,7 @@ export async function composePdf(sourceBytes: Uint8Array, pairs: Pair[], fontByt
       frame(page, top, TOTAL_HEIGHT);
       put(page, font, `本訂單 ${pair.order.products.length} 項商品 / 共 ${total} 件${chunks.length > 1 ? `（揀貨單 ${j + 1}/${chunks.length}）` : ''}`,
         MARGIN + 5, top + 4, 9);
-      footer(page, font, `${number}-${j + 2}/${groupPageCount}  揀貨單${j ? '（續）' : ''}  ${pair.order.id}`);
+      pageLabel(page, bold, `${number}-${j + 2}`);
     }
     groups.push({ orderId: pair.order.id, pages, quantity: pair.order.products.reduce((sum, p) => sum + p.quantity, 0) });
   }

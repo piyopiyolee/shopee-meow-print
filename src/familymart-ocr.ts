@@ -53,7 +53,7 @@ export function createFamilyMartReader(factory?: () => Promise<Worker>) {
           context.drawImage(crop, x, y, w, h, border, border, w, h);
           const confirmed = await ocr.recognize(isolated.toDataURL('image/png'));
           return { orderId: verifyFamilyMartId(identity.orderId, confirmed.data.text, confirmed.data.confidence),
-            tracking: '', recipient: '', layout: 'familymart' as const, labelIndex: cell.labelIndex };
+            tracking: '', recipient: '', layout: 'familymart' as const, carrier: '全家', labelIndex: cell.labelIndex };
         } finally { isolated.width = isolated.height = 0; }
       } catch (error) {
         if (error instanceof InputError) throw new InputError(error.issues.map(s => `${where}：${s}`));

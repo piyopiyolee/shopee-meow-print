@@ -73,6 +73,15 @@ function readIdentity(runs: TextRun[], pageNumber: number) {
   return { text, id: ids[0], tracking: tracking[0] ?? '' };
 }
 
+/** Name the carrier only from explicit label text; unknown home-delivery labels stay generic. */
+export function carrierName(layout: 'shopee' | 'general', text: string): string {
+  if (layout === 'shopee') return '蝦皮店到店';
+  if (/HCT|新竹物流/.test(text)) return '新竹物流';
+  if (/黑貓|宅急便|統一速達/.test(text)) return '黑貓宅急便';
+  if (/中華郵政|郵局/.test(text)) return '中華郵政';
+  return '其他物流';
+}
+
 export type IncomingPageKind = 'combined' | 'shipping' | 'packing';
 
 /** Classify by actual table position, never by a filename or neighbouring page. */
@@ -96,7 +105,7 @@ export function parseStandaloneShippingPage(runs: TextRun[], width: number, heig
     fail('這份文件沒有商品表，也不是已支援的 7-11 獨立寄件單。請加入原始「寄件單+裝箱單」，或同批的 7-11 寄件單與裝箱單 PDF。');
   }
   return { orderId: identity.id, tracking: identity.tracking,
-    recipient: readRecipient(runs), layout: 'seven-eleven' as const };
+    recipient: readRecipient(runs), layout: 'seven-eleven' as const, carrier: '7-11' };
 }
 
 /** Keep each printed cell's text separate before reading IDs, tracking or recipients. */
@@ -131,7 +140,15 @@ function parsePackingLayout(runs: TextRun[], widths: FontWidths, width: number, 
   if (layout === 'shopee' && !identity.tracking) fail('店到店寄件單缺少物流編號，請重新下載原始 PDF。');
   const packingTitles = headingRuns.filter(run => compact(run.str) === '裝箱單' && run.y < height * 0.65);
   const shippingBottomY = Math.max(headerY + 30, ...packingTitles.map(run => run.y + run.height + 8));
-  const recipient = readRecipient(runs.filter(run => run.y > shippingBottomY && run.x < width * 0.6));
+  const shippingRuns = runs.filter(run => run.y > shippingBottomY);
+  const recipient = readRecipient(shippingRuns.filter(run => run.x < width * 0.6));
+  const carrier = carrierName(layout, shippingText);
+  // HCT prints its 10-digit tracking number under the barcode without a field
+  // label. Accept it only when exactly one such standalone number exists.
+  if (carrier === '新竹物流' && !identity.tracking) {
+    const numbers = [...new Set(shippingRuns.map(run => compact(run.str.normalize('NFKC'))).filter(text => /^\d{10}$/.test(text)))];
+    if (numbers.length === 1) identity.tracking = numbers[0];
+  }
   const notes = runs.filter(run => compact(run.str).startsWith('買家備註') && run.y < headerY);
   if (notes.length !== 1) fail('無法確認商品表格結尾，可能有跨頁或不完整明細。');
   const note = notes[0];
@@ -156,7 +173,7 @@ function parsePackingLayout(runs: TextRun[], widths: FontWidths, width: number, 
   const sellerNote = seller ? readCell(glyphs, 0, width, seller.y, 12).replace(/^賣家備註\s*[:：]?\s*/, '') : '';
   if (buyerNote.length > 5000 || sellerNote.length > 5000) fail('備註過長。');
   const order: Order = { id: identity.id, tracking: identity.tracking, products, buyerNote, sellerNote };
-  return { order, recipient, headerY, shippingBottomY, layout };
+  return { order, recipient, headerY, shippingBottomY, layout, carrier };
 }
 
 export function parseCombinedPage(runs: TextRun[], widths: FontWidths, width: number, height: number, pageNumber: number) {

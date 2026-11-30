@@ -33,11 +33,17 @@ with pdfplumber.open(args.output) as output, pdfium.PdfDocument(str(args.output)
                 assert len(order_ids) == 1
                 order_id = next(iter(order_ids))
                 # PDF text extractors can include invisible, clipped source
-                # contents. Read only our footer font, not the embedded label.
-                shipping_text = output.pages[output_index].filter(lambda c: c.get('object_type') != 'char' or ('NotoSansTC' in c.get('fontname', '') and c.get('top', 0) > 400)).extract_text()
-                footer = re.search(r'(\d+)-1/(\d+)\s+寄件單', shipping_text)
+                # contents. Read only our centered page label (Helvetica-Bold
+                # in the bottom margin), not the embedded label.
+                label_only = lambda c: c.get('object_type') != 'char' or ('Helvetica-Bold' in c.get('fontname', '') and c.get('top', 0) > 400)
+                shipping_text = output.pages[output_index].filter(label_only).extract_text()
+                footer = re.search(r'\b(\d+)-1\b', shipping_text)
                 assert footer and int(footer[1]) == len(checks) + 1
-                group_size = int(footer[2])
+                # Pages labelled NN-2, NN-3 ... belong to the same group.
+                group_size = 1
+                while output_index + group_size < len(output.pages) and re.search(
+                        rf'\b{footer[1]}-{group_size + 1}\b', output.pages[output_index + group_size].filter(label_only).extract_text() or ''):
+                    group_size += 1
                 assert group_size >= 2
                 picking_pages = output.pages[output_index + 1:output_index + group_size]
                 assert all(order_id in compact(p.extract_text()) for p in picking_pages)

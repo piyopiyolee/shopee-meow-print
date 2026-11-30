@@ -50,3 +50,38 @@ test('five full-length products fit on one picking label with intact 100x150 mm 
     assert.equal(output.getPage(1).getHeight(), PAGE_HEIGHT);
   }
 });
+
+test('picking slips show carrier and tracking, and every page gets a centered NN-k label', async () => {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const { carrierName } = await import('../src/combined-layout');
+  assert.equal(carrierName('shopee', ''), '蝦皮店到店');
+  assert.equal(carrierName('general', '宅配HCT'), '新竹物流');
+  assert.equal(carrierName('general', '宅配'), '其他物流');
+  const source = await PDFDocument.create();
+  source.addPage([210, 300]).drawText('TEST SHIPPING LABEL');
+  source.addPage([210, 300]).drawText('TEST SHIPPING LABEL');
+  const font = await readFile(new URL('../public/fonts/NotoSansTC-Regular.ttf', import.meta.url));
+  const long = order('261020TEST002');
+  long.tracking = '';
+  long.buyerNote = '備註內容\n'.repeat(30);
+  const result = await composePdf(await source.save(), [
+    { order: order(), source: { ...page(), carrier: '新竹物流' } },
+    { order: long, source: { ...page('261020TEST002', '', 1), carrier: '全家' } },
+  ], font);
+  assert.ok(result.warnings.some(message => message.includes('未列物流單號')));
+  const doc = await getDocument({ data: result.bytes }).promise;
+  const texts: string[] = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const items = (await (await doc.getPage(n)).getTextContent()).items as { str: string; transform: number[] }[];
+    texts.push(items.map(item => item.str).join(''));
+    const label = items.find(item => /^\d{2}-\d$/.test(item.str));
+    assert.ok(label && label.transform[5] < 20, `page ${n} has a bottom label`);
+  }
+  assert.deepEqual(texts.map(text => text.match(/\d{2}-\d$/)?.[0]),
+    ['01-1', '01-2', ...Array.from({ length: texts.length - 2 }, (_, i) => `02-${i + 1}`)]);
+  assert.ok(texts.length >= 5, 'the long order continues onto 02-3');
+  assert.ok(texts[1].includes('新竹物流') && texts[1].includes('TW1234567890A') && !texts[1].includes('收件人'));
+  assert.ok(texts[3].includes('全家') && texts[3].includes('單號請見寄件單'));
+  assert.ok(!texts.some(text => /\d{2} \/ \d{2}|-\d\/\d/.test(text)), 'old batch counters are gone');
+  await doc.cleanup();
+});
