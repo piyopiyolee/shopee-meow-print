@@ -1,3 +1,15 @@
+# v0.8.3 picking-slip carrier and page-label validation - 2026-11-30
+
+- The picking slip's recipient row is replaced by a carrier row: carrier name plus tracking number. Carriers are 蝦皮店到店 (shipping number), 新竹物流, 7-11 (delivery service code) and 全家. Unrecognised home-delivery labels show 其他物流. HCT prints its tracking number without a field label; it is read only when exactly one standalone 10-digit number appears in the shipping area. FamilyMart labels are image-only, so no tracking number is OCR'd or guessed; the slip shows 單號請見寄件單 and the batch warns that a tracking number is missing.
+- Page numbering is simplified to one centered label below each page: `NN-1` for the shipping label, `NN-2` for the first picking slip, and `NN-3` onward for continuation pages. The top-right batch counter and both bottom-left footers were removed. `scripts/verify-multi-output.py` now groups pages by these labels; it was not run in this release because it needs local source PDFs.
+- All 37 automated tests (one new), TypeScript checking and production/offline builds passed. The new test covers carrier naming, the carrier and tracking text, the missing-tracking placeholder and warning, and `NN-k` labels across a continued order. It also checks that the old counters are absent.
+- In the dev-server browser, the full import pipeline converted the de-identified six-file sample batch into 4 orders / 8 pages. Carrier and tracking values read were: 蝦皮店到店 TW2600000000001, 新竹物流 5000000002, 7-11 H00000000003, and 全家 (none). All pages were rendered and inspected; `sample-output/` was regenerated from this run.
+- Installer built with the Node v24.22.0 runtime taken from the existing installation; its OpenJS Foundation signature is valid. Public-package scan passed: 298 archive entries, 294 manifest files, zero configured private-identifier matches. The packaged bundle contains the new picking-slip text and v0.8.3. The EXE SHA-256 `503ffbc591d326bda7d4d730760c1e22a3a07346818a23607de194ca6107165a` matches its checksum file and the GitHub release asset digest.
+- The automated installation lifecycle test was not run: it stops by design when a public installation already exists. No in-place update from v0.8.2 was performed during validation.
+- The two-page PDF guide was built with reportlab 4.2.5 (Python 3.9), and both rendered pages were inspected. The GitHub release v0.8.3 has the installer, checksum, HTML guide and PDF guide attached.
+
+No physical printer job was performed during validation.
+
 # v0.8.2 FamilyMart OCR and multi-label PDF validation - 2026-11-11
 
 - FamilyMart confirmation now reads unchanged ID pixels in a separate image with a small source margin and white border. The supplied page's browser confirmation previously inserted an extra character at confidence 53; both ID readings now match at confidence 83. Existing confidence thresholds and exact character matching remain unchanged.
