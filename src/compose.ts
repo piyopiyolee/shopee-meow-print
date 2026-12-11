@@ -139,7 +139,8 @@ export async function composePdf(sourceBytes: Uint8Array, pairs: Pair[], fontByt
   const variableText = pairs.map(({ order, source }) => [order.id, order.tracking, source.carrier || '', order.buyerNote, order.sellerNote,
     ...order.products.flatMap((p) => [p.name, p.variant, p.sku])].join('')).join('');
   const missing = [...new Set([...variableText].filter((char) => !/[\r\n\t]/.test(char) && !supported.has(char.codePointAt(0)!)))];
-  if (missing.length) throw new InputError([`商品或備註含目前字型不支援的字元：${missing.slice(0, 10).join(' ')}。為避免漏印，請先調整這些字元。`]);
+  const shown = missing.slice(0, 10).map((char) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(char) ? char : `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`);
+  if (missing.length) throw new InputError([`商品或備註含目前字型不支援的字元：${shown.join(' ')}。為避免漏印，請先調整這些字元。`]);
   const groups: PageGroup[] = [];
   const warnings: string[] = [];
   if (pairs.some(pair => pair.source.layout === 'general')) warnings.push('本批含通用版型，請先核對預覽及試印。');
