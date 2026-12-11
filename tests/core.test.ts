@@ -85,3 +85,15 @@ test('picking slips show carrier and tracking, and every page gets a centered NN
   assert.ok(!texts.some(text => /\d{2} \/ \d{2}|-\d\/\d/.test(text)), 'old batch counters are gone');
   await doc.cleanup();
 });
+
+test('unsupported characters in notes are dropped; in product data they are named by code point', async () => {
+  const source = await PDFDocument.create();
+  source.addPage([210, 300]).drawText('TEST SHIPPING LABEL');
+  const font = await readFile(new URL('../public/fonts/NotoSansTC-Regular.ttf', import.meta.url));
+  const ok = await composePdf(await source.save(), [{ order: { ...order(), buyerNote: '謝謝\u0000🙏', sellerNote: '\u0001' }, source: page() }], font);
+  assert.ok(ok.bytes.length > 0);
+  const bad = order();
+  bad.products = [{ ...bad.products[0], name: '測試\u0001' }];
+  await assert.rejects(composePdf(await source.save(), [{ order: bad, source: page() }], font),
+    (error: any) => error.message.includes('U+0001'));
+});

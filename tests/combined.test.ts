@@ -162,3 +162,11 @@ test('FamilyMart numeric carrier identifiers do not override the Shopee order ID
   f.add('寄貨訂單編號:261020WRONG99', 20, 720);
   assert.throws(() => parse(f), /不一致/);
 });
+
+test('glyphs Shopee could not render (PDF.js U+0000 / U+FFFD) are dropped instead of blocking the batch', () => {
+  const runs: TextRun[] = [{ str: '謝\u0000\ufffd謝', x: 10, y: 100, width: 40, height: 10, fontName: 'F1' }];
+  const widths = new Map([['F1', new Map([['謝', 1000], ['\u0000', 1000], ['\ufffd', 1000]])]]);
+  const glyphs = glyphsFromRuns(runs, widths);
+  assert.deepEqual(glyphs.map(g => g.text), ['謝', '謝']);
+  assert.deepEqual(glyphs.map(g => g.x), [10, 40]);
+});
