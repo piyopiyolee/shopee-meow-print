@@ -6,8 +6,7 @@ export type FontWidths = Map<string, Map<string, number>>;
 type Glyph = { text: string; x: number; y: number; width: number; height: number };
 const headings = ['#', '主商品貨號', '商品名稱', '商品選項貨號', '商品規格名稱', '數量', '總計'];
 const compact = (text: string) => text.replace(/\s+/g, '');
-/** Shopee prints a box when its own font lacks a glyph (often an emoji in a note); PDF.js then reports U+0000 or U+FFFD. */
-export const UNREADABLE_MARK = '□';
+/** Shopee prints a box when its own font lacks a glyph (often an emoji in a note); PDF.js then reports U+0000 or U+FFFD. These are dropped. */
 const unreadable = (char: string) => /^[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffd]$/.test(char);
 
 /** Preserve proportional character positions, including runs merged across columns by PDF.js. */
@@ -25,10 +24,10 @@ export function glyphsFromRuns(runs: TextRun[], widths: FontWidths): Glyph[] {
     let x = run.x;
     return chars.map((text, i) => {
       const width = weights[i]! / sum * run.width;
-      const glyph = { text: unreadable(text) ? UNREADABLE_MARK : text, x, y: run.y, width, height: run.height };
+      const glyph = { text, x, y: run.y, width, height: run.height };
       x += width;
       return glyph;
-    });
+    }).filter(glyph => !unreadable(glyph.text));
   });
 }
 
