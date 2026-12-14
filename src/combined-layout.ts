@@ -79,6 +79,7 @@ function readIdentity(runs: TextRun[], pageNumber: number) {
 export function carrierName(layout: 'shopee' | 'general', text: string): string {
   if (layout === 'shopee') return '蝦皮店到店';
   if (/HCT|新竹物流/.test(text)) return '新竹物流';
+  if (/嘉里快遞|嘉里大榮|Kerry ?TJ/i.test(text)) return '嘉里快遞';
   if (/黑貓|宅急便|統一速達/.test(text)) return '黑貓宅急便';
   if (/中華郵政|郵局/.test(text)) return '中華郵政';
   return '其他物流';
@@ -150,6 +151,18 @@ function parsePackingLayout(runs: TextRun[], widths: FontWidths, width: number, 
   if (carrier === '新竹物流' && !identity.tracking) {
     const numbers = [...new Set(shippingRuns.map(run => compact(run.str.normalize('NFKC'))).filter(text => /^\d{10}$/.test(text)))];
     if (numbers.length === 1) identity.tracking = numbers[0];
+  }
+  // Kerry prints "託運單號" and its number as separate PDF items on the same
+  // line. Take the number right of that label, and only when every standalone
+  // long number on the label (under both barcodes) is that same number.
+  if (carrier === '嘉里快遞' && !identity.tracking) {
+    const labels = shippingRuns.filter(run => compact(run.str) === '託運單號');
+    const values = labels.flatMap(label => shippingRuns.filter(run => run !== label && Math.abs(run.y - label.y) < 3 && run.x > label.x)
+      .sort((a, b) => a.x - b.x).slice(0, 1).map(run => compact(run.str.normalize('NFKC'))));
+    const numbers = new Set(shippingRuns.map(run => compact(run.str.normalize('NFKC'))).filter(text => /^\d{8,15}$/.test(text)));
+    if (labels.length === 1 && values.length === 1 && /^\d{8,15}$/.test(values[0]) && numbers.size === 1 && numbers.has(values[0])) {
+      identity.tracking = values[0];
+    }
   }
   const notes = runs.filter(run => compact(run.str).startsWith('買家備註') && run.y < headerY);
   if (notes.length !== 1) fail('無法確認商品表格結尾，可能有跨頁或不完整明細。');

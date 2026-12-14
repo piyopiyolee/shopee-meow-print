@@ -56,6 +56,7 @@ test('picking slips show carrier and tracking, and every page gets a centered NN
   const { carrierName } = await import('../src/combined-layout');
   assert.equal(carrierName('shopee', ''), '蝦皮店到店');
   assert.equal(carrierName('general', '宅配HCT'), '新竹物流');
+  assert.equal(carrierName('general', '嘉里快遞日期'), '嘉里快遞');
   assert.equal(carrierName('general', '宅配'), '其他物流');
   const source = await PDFDocument.create();
   source.addPage([210, 300]).drawText('TEST SHIPPING LABEL');
