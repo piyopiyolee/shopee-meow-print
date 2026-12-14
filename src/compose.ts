@@ -146,7 +146,6 @@ export async function composePdf(sourceBytes: Uint8Array, pairs: Pair[], fontByt
   if (missing.length) throw new InputError([`商品資料含目前字型不支援的字元：${shown.join(' ')}。為避免漏印，請先調整這些字元。`]);
   const groups: PageGroup[] = [];
   const warnings: string[] = [];
-  if (pairs.some(pair => pair.source.layout === 'general')) warnings.push('本批含通用版型，請先核對預覽及試印。');
   if (pairs.some(pair => !pair.order.tracking)) warnings.push('部分揀貨單未列物流單號，請核對同組寄件單。');
   for (const [i, pair] of pairs.entries()) {
     const chunks = paginate(pickingRows(pair, font));
