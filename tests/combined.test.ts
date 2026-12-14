@@ -170,3 +170,34 @@ test('glyphs Shopee could not render (PDF.js U+0000 / U+FFFD) are dropped instea
   assert.deepEqual(glyphs.map(g => g.text), ['謝', '謝']);
   assert.deepEqual(glyphs.map(g => g.x), [10, 40]);
 });
+
+test('Kerry Express: names the carrier and reads the consignment number only when it is unambiguous', () => {
+  const kerry = () => {
+    const f = fixture();
+    f.runs.splice(7, 3);
+    f.add('嘉里快遞', 21, 788);
+    f.add('託運單號', 21, 753);
+    f.add('出貨單號', 21, 735);
+    f.add('40549618559', 191, 538); // under the bottom barcode
+    f.add('40549618559', 66, 754); // value next to 託運單號
+    f.add('40549618559', 207, 735); // under the top barcode
+    f.add('261020TEST001', 66, 736);
+    f.add('裝箱單', 242, 461);
+    f.add('訂單編號 (單): 261020TEST001 package 1', 330, 438);
+    return f;
+  };
+  const parsed = parseCombinedPage(kerry().runs, kerry().widths, 595, 841, 1);
+  assert.equal(parsed.carrier, '嘉里快遞');
+  assert.equal(parsed.order.tracking, '40549618559');
+  assert.equal(parsed.order.id, '261020TEST001');
+
+  // A different number elsewhere on the label: do not guess.
+  const conflicting = kerry();
+  conflicting.runs.find(run => run.str === '40549618559' && run.y === 538)!.str = '40549618560';
+  assert.equal(parseCombinedPage(conflicting.runs, conflicting.widths, 595, 841, 1).order.tracking, '');
+
+  // No 託運單號 label: do not guess.
+  const unlabeled = kerry();
+  unlabeled.runs = unlabeled.runs.filter(run => run.str !== '託運單號');
+  assert.equal(parseCombinedPage(unlabeled.runs, unlabeled.widths, 595, 841, 1).order.tracking, '');
+});
