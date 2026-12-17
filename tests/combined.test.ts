@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCombinedPage, ensureUniqueOrders, glyphsFromRuns, type TextRun } from '../src/combined-layout';
+import { parseCombinedPage, parseContinuationPage, appendContinuation, ensureUniqueOrders, glyphsFromRuns, type TextRun } from '../src/combined-layout';
 import { collectFontWidths } from '../src/font-widths';
 import { findShippingInk } from '../src/shipping-bounds';
 import { pdfSelectionIssues, MAX_BATCH_BYTES, MAX_FILE_BYTES } from '../src/batch-files';
@@ -200,4 +200,40 @@ test('Kerry Express: names the carrier and reads the consignment number only whe
   const unlabeled = kerry();
   unlabeled.runs = unlabeled.runs.filter(run => run.str !== '託運單號');
   assert.equal(parseCombinedPage(unlabeled.runs, unlabeled.widths, 595, 841, 1).order.tracking, '');
+});
+
+function continuationFixture(first = 2) {
+  const f = fixture();
+  const runs: TextRun[] = [];
+  const add = (str: string, x: number, y: number) => {
+    for (const char of str) f.widths.get('test')!.set(char, char.charCodeAt(0) < 128 ? 500 : 1000);
+    runs.push({ str, x, y, width: [...str].reduce((s, c) => s + f.widths.get('test')!.get(c)! / 100, 0), height: 10, fontName: 'test' });
+  };
+  ['#', '主商品貨號', '商品名稱', '商品選項貨號', '商品規格名稱', '數量', '總計'].forEach((h, i) => add(h, [20,60,140,260,337,465,520][i], 831));
+  add(String(first), 20, 818); add('續頁商品', 140, 818); add('SKU-2', 260, 818); add('紫', 337, 818); add('1', 465, 818);
+  add(String(first + 1), 20, 774); add('第三項', 140, 774); add('SKU-3', 260, 774); add('隨機', 337, 774); add('10', 465, 774);
+  add('買家備註:', 20, 694);
+  return { runs, widths: f.widths };
+}
+
+test('appends a Shopee continuation page to the previous order', () => {
+  const order = parse(fixture());
+  const c = continuationFixture();
+  const part = parseContinuationPage(c.runs, c.widths, 595, 841, 2)!;
+  assert.deepEqual(part.products.map(p => [p.index, p.sku, p.variant, p.quantity]), [[2, 'SKU-2', '紫', 1], [3, 'SKU-3', '隨機', 10]]);
+  const merged = appendContinuation(order, part, 2);
+  assert.equal(merged.id, '261020TEST001');
+  assert.deepEqual(merged.products.map(p => p.index), [1, 2, 3]);
+  assert.equal(merged.buyerNote, '請小心包裝');
+});
+
+test('continuation must follow the previous order and carry no order ID', () => {
+  const order = parse(fixture());
+  const gap = continuationFixture(3);
+  assert.throws(() => appendContinuation(order, parseContinuationPage(gap.runs, gap.widths, 595, 841, 2)!, 2), /序號未接續/);
+  const first = continuationFixture(1);
+  assert.equal(parseContinuationPage(first.runs, first.widths, 595, 841, 2), undefined);
+  const withId = continuationFixture();
+  withId.runs.push({ str: '訂單編號(單):261020TEST009', x: 300, y: 700, width: 100, height: 10, fontName: 'test' });
+  assert.equal(parseContinuationPage(withId.runs, withId.widths, 595, 841, 2), undefined);
 });
