@@ -123,15 +123,81 @@ export function splitDocumentRuns(runs: TextRun[], regions: { left: number; righ
   return groups;
 }
 
-function parsePackingLayout(runs: TextRun[], widths: FontWidths, width: number, height: number, pageNumber: number, standalone: boolean) {
-  const fail = (message: string): never => { throw new InputError([`PDF 第 ${pageNumber} 頁：${message}`]); };
+function tableHeaders(runs: TextRun[], width: number, height: number, fail: (message: string) => never, keep: (run: TextRun) => boolean) {
   if (width < 560 || width > 630 || height < 790 || height > 880) fail('請使用「寄件單+裝箱單」的一般列印 A4 PDF。');
   const headers = headings.map(heading => {
-    const found = runs.filter(run => compact(run.str) === heading && (standalone || run.y < height * 0.65));
-    if (found.length !== 1) fail('找不到完整且唯一的商品表格。請加入原始合併 PDF，或同批的寄件單與裝箱單 PDF；不支援掃描圖或跨頁明細。');
+    const found = runs.filter(run => compact(run.str) === heading && keep(run));
+    if (found.length !== 1) fail('找不到完整且唯一的商品表格。請加入原始合併 PDF，或同批的寄件單與裝箱單 PDF；不支援掃描圖。');
     return found[0];
   });
   if (headers.some((h, i) => Math.abs(h.y - headers[0].y) > 3 || (i > 0 && h.x - headers[i - 1].x < 30))) fail('商品欄位位置異常。');
+  return headers;
+}
+
+/** Read product rows numbered from firstIndex, then the buyer and seller notes below them. */
+function readProductTable(runs: TextRun[], widths: FontWidths, headers: TextRun[], width: number, firstIndex: number, fail: (message: string) => never) {
+  const headerY = headers[0].y;
+  const notes = runs.filter(run => compact(run.str).startsWith('買家備註') && run.y < headerY);
+  if (notes.length !== 1) fail('無法確認商品表格結尾，可能有不完整明細。');
+  const note = notes[0];
+  const anchors = runs.filter(run => /^\d+$/.test(run.str.trim()) &&
+    Math.abs(run.x - headers[0].x) < 8 && run.y < headerY - 2 && run.y > note.y).sort((a, b) => b.y - a.y);
+  if (!anchors.length || anchors.length > 100) fail('商品明細為空或過多。');
+  const glyphs = glyphsFromRuns(runs.filter(run => run.y < headerY - 2), widths);
+  const products = anchors.map((anchor, offset) => {
+    const index = firstIndex + offset;
+    if (Number(anchor.str) !== index) fail('商品序號不連續，未產生標籤。');
+    const bottom = anchors[offset + 1]?.y ?? note.y;
+    const cell = (column: number, sku = false) => readCell(glyphs, headers[column].x, headers[column + 1].x, anchor.y, bottom, sku);
+    const name = cell(2).replace(/\n/g, '');
+    const variant = cell(4).replace(/\n/g, '');
+    const sku = cell(3, true) || cell(1, true);
+    const quantityText = cell(5);
+    if (!/^\d+$/.test(quantityText) || !Number.isSafeInteger(Number(quantityText)) || Number(quantityText) < 1 || Number(quantityText) > 100000 || !name) fail(`第 ${index} 項商品名稱或數量不完整。`);
+    if (name.length > 2000 || variant.length > 1000 || sku.length > 500) fail('商品欄位過長。');
+    return { index, name, variant, sku, quantity: Number(quantityText) };
+  });
+  const seller = runs.find(run => compact(run.str).startsWith('賣家備註') && run.y < note.y);
+  const buyerNote = readCell(glyphs, 0, width, note.y, seller?.y ?? 12).replace(/^買家備註\s*[:：]?\s*/, '');
+  const sellerNote = seller ? readCell(glyphs, 0, width, seller.y, 12).replace(/^賣家備註\s*[:：]?\s*/, '') : '';
+  if (buyerNote.length > 5000 || sellerNote.length > 5000) fail('備註過長。');
+  return { products, buyerNote, sellerNote };
+}
+
+export type ContinuationPart = { products: Order['products']; buyerNote: string; sellerNote: string };
+
+/**
+ * Shopee continues a long product table on the next page: that page starts
+ * with the table header, carries no order or tracking number, and numbers its
+ * rows after the previous page's last row. Returns undefined for any other page.
+ */
+export function parseContinuationPage(runs: TextRun[], widths: FontWidths, width: number, height: number, pageNumber: number): ContinuationPart | undefined {
+  const fail = (message: string): never => { throw new InputError([`PDF 第 ${pageNumber} 頁：${message}`]); };
+  const names = runs.filter(run => compact(run.str) === '商品名稱');
+  if (names.length !== 1 || names[0].y < height * 0.9) return undefined;
+  if (runs.some(run => run.str.trim() && run.y > names[0].y + 3)) return undefined;
+  if (/訂單編號|寄件編號|物流編號|寄件單號|託運單號|交貨便服務代碼/.test(compact(runs.map(run => run.str.normalize('NFKC')).join('')))) return undefined;
+  const headers = tableHeaders(runs, width, height, fail, () => true);
+  const first = runs.filter(run => /^\d+$/.test(run.str.trim()) && Math.abs(run.x - headers[0].x) < 8 && run.y < headers[0].y - 2)
+    .sort((a, b) => b.y - a.y)[0];
+  if (!first || Number(first.str) < 2) return undefined;
+  return readProductTable(runs, widths, headers, width, Number(first.str), fail);
+}
+
+/** Append a continuation page's rows to the order printed on the page just before it. */
+export function appendContinuation(order: Order, part: ContinuationPart, pageNumber: number): Order {
+  const last = order.products[order.products.length - 1];
+  if (!last || part.products[0].index !== last.index + 1) {
+    throw new InputError([`PDF 第 ${pageNumber} 頁：跨頁商品表的序號未接續前一頁訂單 ${order.id}，本批未產生標籤。`]);
+  }
+  const join = (a: string, b: string) => !b || a === b ? a : !a ? b : `${a}\n${b}`;
+  return { ...order, products: [...order.products, ...part.products],
+    buyerNote: join(order.buyerNote, part.buyerNote), sellerNote: join(order.sellerNote, part.sellerNote) };
+}
+
+function parsePackingLayout(runs: TextRun[], widths: FontWidths, width: number, height: number, pageNumber: number, standalone: boolean) {
+  const fail = (message: string): never => { throw new InputError([`PDF 第 ${pageNumber} 頁：${message}`]); };
+  const headers = tableHeaders(runs, width, height, fail, run => standalone || run.y < height * 0.65);
   const headerY = headers[0].y;
   // Some carriers embed the entire shipping label as an image. Their order ID
   // is still present above the packing table; preserve the label, never invent
@@ -164,30 +230,8 @@ function parsePackingLayout(runs: TextRun[], widths: FontWidths, width: number, 
       identity.tracking = values[0];
     }
   }
-  const notes = runs.filter(run => compact(run.str).startsWith('買家備註') && run.y < headerY);
-  if (notes.length !== 1) fail('無法確認商品表格結尾，可能有跨頁或不完整明細。');
-  const note = notes[0];
-  const anchors = runs.filter(run => /^\d+$/.test(run.str.trim()) &&
-    Math.abs(run.x - headers[0].x) < 8 && run.y < headerY - 2 && run.y > note.y).sort((a, b) => b.y - a.y);
-  if (!anchors.length || anchors.length > 100) fail('商品明細為空或過多。');
-  const glyphs = glyphsFromRuns(runs.filter(run => run.y < headerY - 2), widths);
-  const products = anchors.map((anchor, index) => {
-    if (Number(anchor.str) !== index + 1) fail('商品序號不連續，未產生標籤。');
-    const bottom = anchors[index + 1]?.y ?? note.y;
-    const cell = (column: number, sku = false) => readCell(glyphs, headers[column].x, headers[column + 1].x, anchor.y, bottom, sku);
-    const name = cell(2).replace(/\n/g, '');
-    const variant = cell(4).replace(/\n/g, '');
-    const sku = cell(3, true) || cell(1, true);
-    const quantityText = cell(5);
-    if (!/^\d+$/.test(quantityText) || !Number.isSafeInteger(Number(quantityText)) || Number(quantityText) < 1 || Number(quantityText) > 100000 || !name) fail(`第 ${index + 1} 項商品名稱或數量不完整。`);
-    if (name.length > 2000 || variant.length > 1000 || sku.length > 500) fail('商品欄位過長。');
-    return { index: index + 1, name, variant, sku, quantity: Number(quantityText) };
-  });
-  const seller = runs.find(run => compact(run.str).startsWith('賣家備註') && run.y < note.y);
-  const buyerNote = readCell(glyphs, 0, width, note.y, seller?.y ?? 12).replace(/^買家備註\s*[:：]?\s*/, '');
-  const sellerNote = seller ? readCell(glyphs, 0, width, seller.y, 12).replace(/^賣家備註\s*[:：]?\s*/, '') : '';
-  if (buyerNote.length > 5000 || sellerNote.length > 5000) fail('備註過長。');
-  const order: Order = { id: identity.id, tracking: identity.tracking, products, buyerNote, sellerNote };
+  const table = readProductTable(runs, widths, headers, width, 1, fail);
+  const order: Order = { id: identity.id, tracking: identity.tracking, ...table };
   return { order, recipient, headerY, shippingBottomY, layout, carrier };
 }
 

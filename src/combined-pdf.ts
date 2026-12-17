@@ -1,7 +1,7 @@
 import { loadPdf, pdfjs } from './source-pdf';
 import { collectFontWidths } from './font-widths';
 import { InputError, type Pair } from './types';
-import { incomingPageKind, parseCombinedPage, parseStandalonePackingPages, parseStandaloneShippingPage, splitDocumentRuns, type TextRun } from './combined-layout';
+import { appendContinuation, incomingPageKind, parseCombinedPage, parseContinuationPage, parseStandalonePackingPages, parseStandaloneShippingPage, splitDocumentRuns, type TextRun } from './combined-layout';
 import { pairDocumentPages, type DocumentPage } from './pdf-pairing';
 import { findShippingInk } from './shipping-bounds';
 import { PDFDocument } from 'pdf-lib';
@@ -32,7 +32,19 @@ async function readDocumentPages(bytes: Uint8Array, progress: (message: string) 
       const width = viewport.width / scale, height = viewport.height / scale;
       const index = pageOffset + n - 1;
       if (kind === 'packing') {
-        const orders = parseStandalonePackingPages(runs, collectFontWidths(await page.getOperatorList(), pdfjs.OPS), width, height, n);
+        const widths = collectFontWidths(await page.getOperatorList(), pdfjs.OPS);
+        const part = parseContinuationPage(runs, widths, width, height, n);
+        if (part) {
+          // A long product table continues here from the page just before it.
+          const previous = pages[pages.length - 1];
+          const owner = previous && previous.kind !== 'shipping' &&
+            (previous.kind === 'combined' ? previous.source.index : previous.index) === index - 1 ? previous : undefined;
+          if (!owner) throw new InputError([`PDF 第 ${n} 頁：這是跨頁商品表的續頁，但前一頁不是同一訂單的裝箱單。請使用蝦皮原始下載檔。`]);
+          owner.order = appendContinuation(owner.order, part, n);
+          page.cleanup();
+          continue;
+        }
+        const orders = parseStandalonePackingPages(runs, widths, width, height, n);
         for (const order of orders) pages.push({ kind, order, index, fileName });
         page.cleanup();
         continue;
